@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "fastapi-platform.fullname" . }}-config
+  labels:
+    {{- include "fastapi-platform.labels" . | nindent 4 }}
+data:
+  SHARDING_ENABLED: {{ ternary "true" "false" (gt .Values.database.shards 1) }}
+  SHARD_MAP: {{ .Values.database.shardMap | toJson | quote }}
+

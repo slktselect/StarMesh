@@ -1,0 +1,112 @@
+# 配置文件示例
+# 复制为 config.yaml 并根据环境修改
+
+environment: dev  # dev, staging, prod
+
+# 服务器配置
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+  enable_https: false
+  ssl_cert_path: "/path/to/cert.pem"
+  ssl_key_path: "/path/to/key.pem"
+
+# 数据库配置
+database:
+  postgres:
+    host: "postgres"
+    port: 5432
+    user: "postgres"
+    password: "postgres"
+    db: "fastapi_db"
+    pool_size: 20
+    max_overflow: 40
+  
+  clickhouse:
+    host: "clickhouse"
+    port: 9000
+    db: "analytics"
+    user: "default"
+    password: ""
+
+# Redis 配置
+redis:
+  host: "redis"
+  port: 6379
+  db: 0
+  password: null
+
+# JWT 配置
+jwt:
+  secret_key: "your-secret-key-change-in-production"
+  algorithm: "HS256"
+  access_token_expire_minutes: 30
+  refresh_token_expire_days: 7
+
+# OAuth 配置
+oauth:
+  github:
+    client_id: ""
+    client_secret: ""
+  google:
+    client_id: ""
+    client_secret: ""
+  redirect_uri: "http://localhost:8000/api/v1/auth/oauth/callback"
+
+# 加密配置
+encryption:
+  key: "your-encryption-key-32-chars-long!!"
+
+# 验证码配置
+captcha:
+  expire_seconds: 300
+  sms:
+    provider: null  # aliyun, tencent
+    access_key: ""
+    secret_key: ""
+    sign_name: ""
+    template_code: ""
+
+# 监控配置
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+
+# 日志配置
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: null  # 日志文件路径，null 表示只输出到控制台
+
+# 雪花算法配置
+snowflake:
+  worker_id: 1
+  datacenter_id: 1
+
+# 多租户配置
+tenant:
+  schema_prefix: "tenant_"
+  default_tenant_id: 1
+
+# gRPC 配置
+grpc:
+  port: 50051
+  services:
+    user_service: "user-service:50051"
+    task_service: "task-service:50051"
+    auth_service: "auth-service:50051"
+
+# WebSocket 配置
+websocket:
+  path: "/ws"
+  max_connections: 1000
+
+# CORS 配置
+cors:
+  origins:
+    - "http://localhost:3000"
+    - "http://localhost:5173"
+    - "https://yourdomain.com"
+

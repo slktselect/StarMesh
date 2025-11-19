@@ -1,0 +1,21 @@
+replicaCount: 6
+
+image:
+  repository: ghcr.io/example/fastapi-api
+  tag: "1.0.0"
+
+eventBus:
+  type: kafka
+  kafka:
+    brokers: "kafka.platform.svc.cluster.local:9092"
+    topicPrefix: tenant
+
+database:
+  shards: 4
+
+ingress:
+  host: api.prod.example.com
+  tls:
+    enabled: true
+    secretName: fastapi-prod-tls
+

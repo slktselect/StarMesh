@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package auth;
+
+// 认证服务
+service AuthService {
+  // 用户登录
+  rpc Login(LoginRequest) returns (LoginResponse);
+  // 验证 Token
+  rpc VerifyToken(VerifyTokenRequest) returns (VerifyTokenResponse);
+  // 刷新 Token
+  rpc RefreshToken(RefreshTokenRequest) returns (RefreshTokenResponse);
+  // 获取用户权限
+  rpc GetUserPermissions(GetUserPermissionsRequest) returns (GetUserPermissionsResponse);
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+  int64 tenant_id = 3;
+}
+
+message LoginResponse {
+  string access_token = 1;
+  string refresh_token = 2;
+  UserInfo user_info = 3;
+}
+
+message UserInfo {
+  int64 user_id = 1;
+  int64 tenant_id = 2;
+  string username = 3;
+  string email = 4;
+  repeated string roles = 5;
+  repeated string permissions = 6;
+}
+
+message VerifyTokenRequest {
+  string token = 1;
+}
+
+message VerifyTokenResponse {
+  bool valid = 1;
+  UserInfo user_info = 2;
+}
+
+message RefreshTokenRequest {
+  string refresh_token = 1;
+}
+
+message RefreshTokenResponse {
+  string access_token = 1;
+  string refresh_token = 2;
+}
+
+message GetUserPermissionsRequest {
+  int64 user_id = 1;
+  int64 tenant_id = 2;
+}
+
+message GetUserPermissionsResponse {
+  repeated string permissions = 1;
+  repeated string roles = 2;
+}
+

@@ -1,0 +1,267 @@
+version: '3.8'
+
+services:
+  # PostgreSQL 数据库
+  postgres:
+    image: postgres:15-alpine
+    container_name: fastapi_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fastapi_network
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: fastapi_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fastapi_network
+
+  # ClickHouse
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: fastapi_clickhouse
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ""
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "localhost:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fastapi_network
+
+  # API Gateway (主服务)
+  api_gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_api_gateway
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_DB: analytics
+      SNOWFLAKE_WORKER_ID: 1
+      SNOWFLAKE_DATACENTER_ID: 1
+      GRPC_PORT: 50051
+      USER_SERVICE_GRPC_URL: user-service:50051
+      TASK_SERVICE_GRPC_URL: task-service:50051
+      AUTH_SERVICE_GRPC_URL: auth-service:50051
+    ports:
+      - "8000:8000"
+      - "50051:50051"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # 认证服务 (gRPC)
+  auth-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_auth_service
+    command: python -m app.grpc_services.auth_service
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SNOWFLAKE_WORKER_ID: 2
+      SNOWFLAKE_DATACENTER_ID: 1
+      GRPC_PORT: 50051
+    ports:
+      - "50052:50051"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # 用户服务 (gRPC)
+  user-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_user_service
+    command: python -m app.grpc_services.user_service
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      SNOWFLAKE_WORKER_ID: 3
+      SNOWFLAKE_DATACENTER_ID: 1
+      GRPC_PORT: 50051
+    ports:
+      - "50053:50051"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # 任务服务 (gRPC)
+  task-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_task_service
+    command: python -m app.grpc_services.task_service
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      SNOWFLAKE_WORKER_ID: 4
+      SNOWFLAKE_DATACENTER_ID: 1
+      GRPC_PORT: 50051
+    ports:
+      - "50054:50051"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # Celery Worker
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_celery_worker
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=4
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_DB: analytics
+      SNOWFLAKE_WORKER_ID: 5
+      SNOWFLAKE_DATACENTER_ID: 1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+      - postgres
+      - clickhouse
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # Celery Beat
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_celery_beat
+    command: celery -A app.celery_app beat --loglevel=info
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fastapi_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_DB: analytics
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+      - postgres
+      - clickhouse
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+  # React 前端
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fastapi_frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - api_gateway
+    networks:
+      - fastapi_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  clickhouse_data:
+
+networks:
+  fastapi_network:
+    driver: bridge
+

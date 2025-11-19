@@ -1,0 +1,41 @@
+image:
+  repository: ghcr.io/example/fastapi-api
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+replicaCount: 3
+
+eventBus:
+  type: kafka # redis | kafka | nats
+  kafka:
+    brokers: kafka:9092
+    topicPrefix: tenant
+  nats:
+    url: nats://nats:4222
+    stream: TENANT_STREAM
+
+database:
+  shards: 2
+  shardMap: {}
+
+ingress:
+  enabled: true
+  className: nginx
+  host: fastapi.example.com
+  tls:
+    enabled: true
+    secretName: fastapi-tls
+  sticky: true
+
+resources:
+  requests:
+    cpu: 300m
+    memory: 512Mi
+  limits:
+    cpu: 1
+    memory: 1Gi
+
+env:
+  - name: EVENT_BUS_TYPE
+    value: "{{ .Values.eventBus.type }}"
+

@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-shard-config
+  namespace: fastapi-platform
+data:
+  pg_hba.conf: |
+    host all all 0.0.0.0/0 md5
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-shard-a
+  namespace: fastapi-platform
+spec:
+  serviceName: postgres-shard-a
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-shard-a
+  template:
+    metadata:
+      labels:
+        app: postgres-shard-a
+    spec:
+      containers:
+        - name: postgres
+          image: bitnami/postgresql:16
+          env:
+            - name: POSTGRESQL_USERNAME
+              value: shard
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: password
+            - name: POSTGRESQL_DATABASE
+              value: tenant_shard_a
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /bitnami/postgresql
+            - name: config
+              mountPath: /opt/bitnami/postgresql/conf/pg_hba.conf
+              subPath: pg_hba.conf
+      volumes:
+        - name: config
+          configMap:
+            name: postgres-shard-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-shard-a
+  namespace: fastapi-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres-shard-a
+  ports:
+    - name: tcp
+      port: 5432
+      targetPort: 5432
+---
+# 只读副本（示例）
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-shard-a-ro
+  namespace: fastapi-platform
+spec:
+  serviceName: postgres-shard-a-ro
+  replicas: 2
+  selector:
+    matchLabels:
+      app: postgres-shard-a-ro
+  template:
+    metadata:
+      labels:
+        app: postgres-shard-a-ro
+    spec:
+      containers:
+        - name: postgres
+          image: bitnami/postgresql-repmgr:16
+          env:
+            - name: REPMGR_PARTNER_NODES
+              value: postgres-shard-a-0.postgres-shard-a.fastapi-platform.svc.cluster.local
+            - name: REPMGR_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: REPMGR_NODE_NETWORK_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: REPMGR_PRIMARY_HOST
+              value: postgres-shard-a-0.postgres-shard-a.fastapi-platform.svc.cluster.local
+            - name: REPMGR_PRIMARY_PORT
+              value: "5432"
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: password
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /bitnami/postgresql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-shard-a-ro
+  namespace: fastapi-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres-shard-a-ro
+  ports:
+    - name: tcp
+      port: 5432
+      targetPort: 5432
+
